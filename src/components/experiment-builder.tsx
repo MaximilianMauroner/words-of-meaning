@@ -3,12 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { defaultDimensions, FIXED_BENCHMARK_MODEL, FIXED_BENCHMARK_REASONING, recommendedDesignTasks } from "@/shared/domain";
-
-type Preflight = {
-  ok: boolean;
-  fakeCodex: boolean;
-  sdkVersion: string;
-};
+import { preflightSummary, type Preflight } from "@/shared/preflight";
 
 type ExperimentSummary = {
   id: string;
@@ -22,31 +17,6 @@ type ExperimentSummary = {
 };
 
 const initialPrompt = recommendedDesignTasks[0].prompt;
-
-function preflightSummary(preflight: Preflight | null) {
-  if (!preflight?.ok) {
-    return {
-      title: "Codex login needed",
-      detail: "Run `codex login` on this machine. The benchmark fails closed unless it can copy file-backed auth into each temporary Codex home.",
-      status: "blocked",
-      label: "Blocked",
-    };
-  }
-  if (preflight.fakeCodex) {
-    return {
-      title: "Fake workers active",
-      detail: "WORDS_FAKE_CODEX=1 replaces every Codex call with fixed output. Use these runs for development only, never to interpret word behavior.",
-      status: "fake",
-      label: "Fake",
-    };
-  }
-  return {
-    title: "Ready for isolated runs",
-    detail: `SDK ${preflight.sdkVersion}. Every call gets a fresh process, thread, workspace, and Codex home.`,
-    status: "ready",
-    label: "Passed",
-  };
-}
 
 export function ExperimentBuilder() {
   const router = useRouter();

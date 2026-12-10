@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { renderPrompt } from "@/shared/domain";
 
 let root = "";
 
@@ -126,6 +127,43 @@ describe("experiment scheduler", () => {
     for (const run of taskRuns) {
       const paths = JSON.parse(run.artifact_manifest_json).map((file: { originalPath: string }) => file.originalPath).sort();
       expect(paths).toEqual(["index.html", "styles.css"]);
+    }
+  }, 60_000);
+
+  it("exports a Markdown file that matches each brief for a Markdown writing task", async () => {
+    const { createExperiment, getExperiment } = await import("@/server/experiments/service");
+    const { startScheduler } = await import("@/server/jobs/scheduler");
+    const { GET: exportExperiment } = await import("@/app/api/experiments/[id]/export/route");
+    const prompt = "Write a {{word}} paragraph about a bakery. Create output.md.";
+    const id = createExperiment({
+      name: "Markdown writing",
+      basePrompt: prompt,
+      words: ["elegant", "polished"],
+      runsPerCondition: 1,
+      generatorModel: "fake",
+      judgeModel: "fake",
+      generatorReasoning: "low",
+      judgeReasoning: "low",
+      maxConcurrency: 2,
+      dimensions: [{ key: "simplicity", label: "Simplicity", low: "complex", mid: "ordinary", high: "simple" }],
+      tasks: [{ id: "bakery", name: "Bakery paragraph", family: "writing", split: "regression", placement: "inline", prompt, outputFormat: "markdown" }],
+    });
+    startScheduler();
+    for (let attempt = 0; attempt < 300 && getExperiment(id)!.experiment.status !== "completed"; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    const exported = await (await exportExperiment(new Request("http://localhost"), { params: Promise.resolve({ id }) })).json() as {
+      experiment: { status: string };
+      runs: Array<{ word: string | null; status: string; word_leak: number; artifact_manifest_json: string; artifact_bundle: string }>;
+    };
+    expect(exported.experiment.status).toBe("completed");
+    expect(exported.runs.map((run) => run.word)).toEqual([null, "elegant", "polished"]);
+    for (const run of exported.runs) {
+      expect(run.status).toBe("succeeded");
+      expect(run.word_leak).toBe(0);
+      expect(JSON.parse(run.artifact_manifest_json).map((file: { originalPath: string }) => file.originalPath)).toEqual(["output.md"]);
+      const brief = createHash("sha256").update(renderPrompt(prompt, run.word)).digest("hex");
+      expect(run.artifact_bundle).toBe(`=== file-001.md ===\n# Fake draft\n\nFake Markdown output for brief ${brief}.\n`);
     }
   }, 60_000);
 });

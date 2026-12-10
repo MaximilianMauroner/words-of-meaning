@@ -1,11 +1,11 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
-import { renderPrompt, validateClassification, validateProfile, type ReasoningEffort } from "@/shared/domain";
+import { renderPrompt, validateClassification, validateProfile, type ArtifactFormat, type ReasoningEffort } from "@/shared/domain";
 import type { WorkerEnvelope } from "@/shared/worker";
 import { forbiddenJudgeFields } from "@/shared/worker";
 import { sqlite } from "@/server/db/client";
-import { containsWordLeak, validatePlainHtmlCssArtifact } from "@/server/artifacts/canonicalize";
+import { containsWordLeak, validateArtifactFormat } from "@/server/artifacts/canonicalize";
 import { runIsolatedCall } from "@/server/runner/isolation";
 
 type JobRow = {
@@ -21,7 +21,7 @@ type GenerationContext = {
   generation_id: string;
   word: string | null;
   task_prompt: string;
-  task_output_format: "plain_html_css" | "markdown";
+  task_output_format: ArtifactFormat;
   generator_model: string;
   generator_reasoning: ReasoningEffort;
 };
@@ -168,7 +168,7 @@ async function executeJob(job: JobRow) {
       if (job.kind === "generate") {
         if (!call.artifact) throw new Error("Generation returned no artifact");
         const context = built.context as GenerationContext;
-        if (context.task_output_format === "plain_html_css") validatePlainHtmlCssArtifact(call.artifact);
+        validateArtifactFormat(context.task_output_format, call.artifact);
         const leak = containsWordLeak(call.artifact.bundle, context.word);
         sqlite.prepare(`UPDATE generations SET status = 'succeeded', artifact_bundle = ?, artifact_manifest_json = ?,
           artifact_hash = ?, artifact_bytes = ?, word_leak = ?, error = NULL WHERE id = ?`).run(

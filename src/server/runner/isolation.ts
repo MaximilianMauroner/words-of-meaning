@@ -8,6 +8,8 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { workerEnvelopeSchema, workerResultSchema, type WorkerEnvelope, type WorkerResult } from "@/shared/worker";
 import { canonicalizeWorkspace, type CanonicalArtifact } from "@/server/artifacts/canonicalize";
+import type { Preflight } from "@/shared/preflight";
+import { externalSandboxCommand, isExternalSandbox, probeSandbox } from "./sandbox";
 
 export type IsolatedCallResult = {
   result: WorkerResult;
@@ -40,7 +42,7 @@ function safeEnvironment(codexHome: string): NodeJS.ProcessEnv {
     const value = process.env[key];
     if (value) env[key] = value;
   }
-  if (process.env.WORDS_EXTERNAL_SANDBOX === "1") env.WORDS_EXTERNAL_SANDBOX = "1";
+  if (isExternalSandbox()) env.WORDS_EXTERNAL_SANDBOX = "1";
   return env;
 }
 
@@ -91,46 +93,18 @@ export async function runIsolatedCall(
   try {
     await prepareCodexHome(codexHome);
     const applicationRoot = process.cwd();
-    const workerPath = path.join(applicationRoot, "src", "worker", "codex-call.ts");
-    const externalSandbox = process.env.WORDS_EXTERNAL_SANDBOX === "1";
-    const executable = externalSandbox
-      ? "/usr/bin/sudo"
-      : path.join(applicationRoot, "node_modules", ".bin", process.platform === "win32" ? "tsx.cmd" : "tsx");
-    const arguments_ = externalSandbox ? [
-      "-n", "/usr/bin/bwrap",
-      "--unshare-pid", "--unshare-uts", "--unshare-ipc",
-      "--die-with-parent", "--new-session",
-      "--ro-bind", "/usr", "/usr",
-      "--ro-bind", "/bin", "/bin",
-      "--ro-bind", "/lib", "/lib",
-      "--ro-bind", "/lib64", "/lib64",
-      "--ro-bind", "/etc", "/etc",
-      "--dir", "/run",
-      "--dir", "/run/systemd",
-      "--ro-bind", "/run/systemd/resolve", "/run/systemd/resolve",
-      // The host's /etc/resolv.conf points at systemd-resolved's loopback stub.
-      // That stub rejects lookups from the dropped uid in this mount namespace,
-      // so expose the read-only upstream resolver list at the symlink target.
-      "--ro-bind", "/run/systemd/resolve/resolv.conf", "/run/systemd/resolve/stub-resolv.conf",
-      "--ro-bind", applicationRoot, "/runner",
-      "--proc", "/proc", "--dev", "/dev",
-      "--bind", workspace, "/workspace",
-      "--bind", codexHome, "/codex-home",
-      "--bind", runtimeTemporary, "/tmp",
-      "--setenv", "HOME", "/workspace",
-      "--setenv", "CODEX_HOME", "/codex-home",
-      "--setenv", "PATH", "/usr/bin:/bin",
-      "--setenv", "NODE_ENV", process.env.NODE_ENV,
-      "--setenv", "NO_COLOR", "1",
-      "--setenv", "WORDS_EXTERNAL_SANDBOX", "1",
-      ...Object.entries(fakeModeEnvironment()).flatMap(([key, value]) => ["--setenv", key, value]),
-      "--chdir", "/workspace",
-      "/usr/bin/setpriv",
-      "--reuid=1000", "--regid=1000", "--clear-groups",
-      "--bounding-set=-all", "--inh-caps=-all", "--ambient-caps=-all",
-      "/runner/node_modules/.bin/tsx", "/runner/src/worker/codex-call.ts",
-    ] : [workerPath];
-    const child = spawn(executable, arguments_, {
+    const externalSandbox = isExternalSandbox();
+    const launch = externalSandbox
+      ? externalSandboxCommand(
+        { applicationRoot, workspace, codexHome, runtimeTemporary },
+        fakeModeEnvironment(),
+        ["/runner/node_modules/.bin/tsx", "/runner/src/worker/codex-call.ts"],
+      )
+      : {
+        executable: path.join(applicationRoot, "node_modules", ".bin", process.platform === "win32" ? "tsx.cmd" : "tsx"),
+        arguments: [path.join(applicationRoot, "src", "worker", "codex-call.ts")],
+      };
+    const child = spawn(launch.executable, launch.arguments, {
       cwd: externalSandbox ? applicationRoot : workspace,
       env: safeEnvironment(codexHome),
       stdio: ["pipe", "pipe", "pipe"],
@@ -203,7 +177,7 @@ export async function runIsolatedCall(
   }
 }
 
-export function isolationPreflight() {
+export async function isolationPreflight(): Promise<Preflight> {
   const source = authSourcePath();
   let authFilePresent = false;
   try {
@@ -212,10 +186,14 @@ export function isolationPreflight() {
     authFilePresent = false;
   }
   const fakeCodex = process.env.WORDS_FAKE_CODEX === "1";
+  const sandbox = await probeSandbox();
+  const blockedBy = !fakeCodex && !authFilePresent ? "auth" : sandbox.available ? null : "sandbox";
   return {
-    ok: authFilePresent || fakeCodex,
+    ok: blockedBy === null,
+    blockedBy,
     fakeCodex,
     authFilePresent,
+    sandbox,
     sdkVersion: "0.151.0",
     nodeVersion: process.version,
     controls: {
@@ -223,8 +201,8 @@ export function isolationPreflight() {
       freshCodexHomePerCall: true,
       freshThreadPerCall: true,
       workspaceOutsideRepository: true,
-      networkDisabled: process.env.WORDS_EXTERNAL_SANDBOX !== "1",
-      externalMountSandbox: process.env.WORDS_EXTERNAL_SANDBOX === "1",
+      networkDisabled: !isExternalSandbox(),
+      externalMountSandbox: isExternalSandbox(),
       approvalPolicy: "never",
     },
   };

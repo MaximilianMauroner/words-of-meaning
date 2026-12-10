@@ -16,7 +16,7 @@ For every selected design brief, word, and required no-word control, the app:
 
 Five words with five runs create 30 outputs and 90 Codex calls for one task. Selecting three static design briefs creates 90 outputs and 270 Codex calls. Each task block keeps its design prompt separate while reusing the same adjective conditions.
 
-The built-in UI briefs are notes settings, a calendar dashboard, and a recipe collection. UI generations are plain `index.html` and `styles.css` artifacts; React, JSX, TypeScript, JavaScript, and external dependencies are rejected. Additional task templates can be supplied through the API using the `tasks` field.
+The built-in UI briefs are notes settings, a calendar dashboard, and a recipe collection. UI generations are plain `index.html` and `styles.css` artifacts; React, JSX, TypeScript, JavaScript, and external dependencies are rejected. Additional task templates can be supplied through the API using the `tasks` field. A task with `outputFormat: "markdown"` must produce only `.md` files. Every run uses one judge on the source bundle, and the API rejects the `judges` field.
 
 ## Isolation contract
 
@@ -52,7 +52,12 @@ codex login
 pnpm run dev
 ```
 
-Open `http://localhost:3000`. The isolation preflight blocks experiments until it can find the local Codex `auth.json` file.
+Open `http://localhost:3000`. The isolation preflight blocks experiments until both of these checks pass:
+
+- It finds the local Codex `auth.json` file.
+- A probe command runs inside the worker sandbox. The probe is `codex sandbox` from the bundled Codex CLI, or the Bubblewrap launch when `WORDS_EXTERNAL_SANDBOX=1`. The probe needs no sign-in and makes no model call.
+
+Preflight reports the failed check in `blockedBy` as `auth` or `sandbox`. `POST /api/experiments` returns status 409 while preflight is blocked.
 
 Data lives in `.data/words-of-meaning.sqlite`. Override the path with `WORDS_DB_PATH`. Each experiment has its own concurrency setting, which defaults to one. `WORDS_MAX_CONCURRENCY` sets a global cap and defaults to eight.
 
@@ -69,7 +74,7 @@ The test suite includes two consecutive fake model calls and a full three-stage 
 
 JSON exports include an opaque `isolation_id` for every attempt. Distinct values prove that the app allocated a new temporary workspace for each generation, classification, and profile call without exposing the temporary path.
 
-For development without Codex usage, set `WORDS_FAKE_CODEX=1`. Fake mode is visible in preflight, which reports `fakeCodex: true`, and should never be used to interpret word behavior.
+For development without Codex usage, set `WORDS_FAKE_CODEX=1`. Fake mode is visible in preflight, which reports `fakeCodex: true`, and should never be used to interpret word behavior. Fake mode writes `index.html` and `styles.css` for a plain HTML task and `output.md` for a Markdown task.
 
 ## Reading results
 

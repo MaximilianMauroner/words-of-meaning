@@ -7,5 +7,5 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   recoverAndStartScheduler();
-  return NextResponse.json(isolationPreflight());
+  return NextResponse.json(await isolationPreflight());
 }
