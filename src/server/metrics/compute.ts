@@ -11,8 +11,6 @@ export type MetricRun = {
   modifier_present_probability: number | null;
   profile_scores_json: string | null;
   task_id?: string | null;
-  judge_id?: string | null;
-  channel?: "source" | "screenshot" | null;
   split?: "regression" | "discovery" | "holdout" | null;
   placement?: "inline" | "suffix" | null;
 };

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
+import type { ArtifactFormat } from "@/shared/domain";
 
 const allowedExtensions = new Set([".ts", ".tsx", ".js", ".jsx", ".css", ".json", ".md", ".html"]);
 const excludedNames = new Set(["node_modules", ".git", ".next", "dist", "build", "coverage", ".codex"]);
@@ -20,7 +21,19 @@ export type CanonicalArtifact = {
   hash: string;
 };
 
-export function validatePlainHtmlCssArtifact(artifact: CanonicalArtifact): void {
+export function validateArtifactFormat(format: ArtifactFormat, artifact: CanonicalArtifact): void {
+  if (format === "plain_html_css") validatePlainHtmlCssArtifact(artifact);
+  else validateMarkdownArtifact(artifact);
+}
+
+function validateMarkdownArtifact(artifact: CanonicalArtifact): void {
+  const other = artifact.manifest.filter((entry) => !entry.originalPath.toLowerCase().endsWith(".md"));
+  if (other.length) {
+    throw new Error(`Markdown artifact must contain only .md files; found ${other.map((entry) => entry.originalPath).join(", ")}`);
+  }
+}
+
+function validatePlainHtmlCssArtifact(artifact: CanonicalArtifact): void {
   const paths = artifact.manifest.map((entry) => entry.originalPath.toLowerCase());
   if (!paths.includes("index.html")) throw new Error("Plain HTML artifact must include index.html");
   if (!paths.includes("styles.css")) throw new Error("Plain HTML artifact must include styles.css");

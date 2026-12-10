@@ -44,7 +44,6 @@ const wordSchema = z.string().trim().min(1).max(80);
 
 export const datasetSplits = ["regression", "discovery", "holdout"] as const;
 export const promptPlacements = ["inline", "suffix"] as const;
-export const evaluationChannels = ["source", "screenshot"] as const;
 export const artifactFormats = ["plain_html_css", "markdown"] as const;
 export const artifactFormatSchema = z.enum(artifactFormats);
 export type ArtifactFormat = z.infer<typeof artifactFormatSchema>;
@@ -68,12 +67,8 @@ export const taskTemplateSchema = z.object({
   outputFormat: artifactFormatSchema.optional(),
 });
 
-export const judgeConfigSchema = z.object({
-  id: z.string().regex(/^[a-z][a-z0-9_-]*$/).max(80),
-  model: z.string().trim().min(1).max(100),
-  reasoning: reasoningEffortSchema,
-  channels: z.array(z.enum(evaluationChannels)).min(1).max(2),
-});
+export const UNSUPPORTED_JUDGES_MESSAGE =
+  "Multiple judges and evaluation channels are not supported. Every run uses one judge on the source bundle; remove `judges`.";
 
 export const createExperimentSchema = z.object({
   name: z.string().trim().min(1).max(120),
@@ -102,17 +97,13 @@ export const createExperimentSchema = z.object({
   maxConcurrency: z.number().int().min(1).max(8).default(1),
   dimensions: z.array(dimensionSchema).min(1).max(30).default([...defaultDimensions]),
   tasks: z.array(taskTemplateSchema).min(1).max(100).optional(),
-  judges: z.array(judgeConfigSchema).min(1).max(10).optional(),
+  // Unknown keys are stripped, so name this one to reject it instead of ignoring it.
+  judges: z.never({ error: UNSUPPORTED_JUDGES_MESSAGE }).optional(),
 }).superRefine((input, context) => {
-  for (const [field, values] of [["tasks", input.tasks], ["judges", input.judges]] as const) {
-    if (!values) continue;
-    const seen = new Set<string>();
-    values.forEach((value, index) => {
-      if (seen.has(value.id)) context.addIssue({ code: "custom", path: [field, index, "id"], message: "IDs must be unique" });
-      seen.add(value.id);
-    });
-  }
+  const seen = new Set<string>();
   input.tasks?.forEach((task, index) => {
+    if (seen.has(task.id)) context.addIssue({ code: "custom", path: ["tasks", index, "id"], message: "IDs must be unique" });
+    seen.add(task.id);
     if (task.family === "ui" && task.outputFormat === "markdown") {
       context.addIssue({ code: "custom", path: ["tasks", index, "outputFormat"], message: "UI design tasks must use plain_html_css" });
     }

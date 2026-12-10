@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { canonicalizeWorkspace, containsWordLeak, validatePlainHtmlCssArtifact } from "@/server/artifacts/canonicalize";
+import { canonicalizeWorkspace, containsWordLeak, validateArtifactFormat } from "@/server/artifacts/canonicalize";
 
 const roots: string[] = [];
 afterEach(async () => Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))));
@@ -39,9 +39,21 @@ describe("artifact canonicalization", () => {
         { ordinalPath: "file-002.css", originalPath: "styles.css", bytes: 10 },
       ],
     };
-    expect(() => validatePlainHtmlCssArtifact(artifact)).not.toThrow();
-    expect(() => validatePlainHtmlCssArtifact({ ...artifact, manifest: [...artifact.manifest, { ordinalPath: "file-003.tsx", originalPath: "App.tsx", bytes: 10 }] })).toThrow(/JavaScript or React/);
-    expect(() => validatePlainHtmlCssArtifact({ ...artifact, manifest: [...artifact.manifest, { ordinalPath: "file-003.md", originalPath: "README.md", bytes: 10 }] })).toThrow(/only index.html and styles.css/);
-    expect(() => validatePlainHtmlCssArtifact({ ...artifact, manifest: [artifact.manifest[0]] })).toThrow(/styles.css/);
+    expect(() => validateArtifactFormat("plain_html_css", artifact)).not.toThrow();
+    expect(() => validateArtifactFormat("plain_html_css", { ...artifact, manifest: [...artifact.manifest, { ordinalPath: "file-003.tsx", originalPath: "App.tsx", bytes: 10 }] })).toThrow(/JavaScript or React/);
+    expect(() => validateArtifactFormat("plain_html_css", { ...artifact, manifest: [...artifact.manifest, { ordinalPath: "file-003.md", originalPath: "README.md", bytes: 10 }] })).toThrow(/only index.html and styles.css/);
+    expect(() => validateArtifactFormat("plain_html_css", { ...artifact, manifest: [artifact.manifest[0]] })).toThrow(/styles.css/);
+  });
+
+  it("requires Markdown artifacts to hold only Markdown files", () => {
+    const markdown = { ordinalPath: "file-001.md", originalPath: "output.md", bytes: 10 };
+    const artifact = { bundle: "", bytes: 0, hash: "", manifest: [markdown] };
+    expect(() => validateArtifactFormat("markdown", artifact)).not.toThrow();
+    const react = [
+      { ordinalPath: "file-001.tsx", originalPath: "App.tsx", bytes: 10 },
+      { ordinalPath: "file-002.css", originalPath: "styles.css", bytes: 10 },
+    ];
+    expect(() => validateArtifactFormat("markdown", { ...artifact, manifest: react })).toThrow(/only \.md files; found App\.tsx, styles\.css/);
+    expect(() => validateArtifactFormat("markdown", { ...artifact, manifest: [markdown, react[1]] })).toThrow(/found styles\.css/);
   });
 });

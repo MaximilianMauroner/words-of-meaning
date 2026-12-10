@@ -1,5 +1,5 @@
 import { Codex } from "@openai/codex-sdk";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { workerEnvelopeSchema } from "../shared/worker";
@@ -21,9 +21,10 @@ async function fakeCall(envelope: ReturnType<typeof workerEnvelopeSchema.parse>)
       await writeFile(path.join(process.cwd(), "styles.css"), `:root { color-scheme: light; }\nbody { margin: 0; font: 16px system-ui; }\nmain { max-width: 48rem; margin: 4rem auto; color: hsl(${hue} 45% 35%); }\n`);
       return { threadId: randomUUID(), finalResponse: "Created the static HTML and CSS files.", usage: null };
     }
-    await writeFile(path.join(process.cwd(), "App.tsx"), `export function App() {\n  return <main style={{ color: \"hsl(${hue} 45% 35%)\" }}>Settings</main>;\n}\n`);
-    await writeFile(path.join(process.cwd(), "styles.css"), `main { max-width: 48rem; margin: 4rem auto; }\n`);
-    return { threadId: randomUUID(), finalResponse: "Created the source files.", usage: null };
+    // The brief hash ties the file to its prompt without repeating the condition word.
+    const brief = createHash("sha256").update(envelope.prompt).digest("hex");
+    await writeFile(path.join(process.cwd(), "output.md"), `# Fake draft\n\nFake Markdown output for brief ${brief}.\n`);
+    return { threadId: randomUUID(), finalResponse: "Created the Markdown file.", usage: null };
   }
   if (envelope.kind === "classify") {
     const probability = 1 / envelope.candidates.length;
